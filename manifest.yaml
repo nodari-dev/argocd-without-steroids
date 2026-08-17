@@ -1,0 +1,13 @@
+apiVersion: bla
+kind: Application
+metadata:
+  name: app
+spec:
+  source:
+    repoURL: https://github.com/me/my-app
+    path: manifests
+    targetRevision: main
+
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: my-app
