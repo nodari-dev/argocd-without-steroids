@@ -1,7 +1,17 @@
 package main
 
-import "fmt"
+import (
+	"fmt"
+	"os"
 
+	"github.com/go-git/go-git/v6"
+)
+
+func check_if_error(err error){
+	if err != nil{
+		fmt.Printf("ERROR: %s\n", err.Error())
+	}
+}
 
 func main(){
 	// 1. yaml reader
@@ -17,5 +27,17 @@ func main(){
 	// 7.2 automatic rollback?
 	// 7.3 some basic ui with server?
 	// 7.4 application status will contain all the pods info??
-	fmt.Println("balls??")
+	const repo = "https://github.com/nodari-dev/argocd-without-steroids/tree/playground"
+	fmt.Println("Lets pull the repo")
+
+	path, err := os.Getwd()
+	check_if_error(err)
+
+	_, err = git.PlainClone(path + "/tmp", &git.CloneOptions{
+		URL: repo,
+		Progress: os.Stdout,
+	})
+
+	check_if_error(err)
+
 }
