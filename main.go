@@ -8,8 +8,8 @@ import (
 	"sync"
 	"syscall"
 	"time"
-	// "github.com/go-git/go-git/v6"
-	// "github.com/go-git/go-git/v6/storage/memory"
+	"github.com/go-git/go-git/v6"
+	"github.com/go-git/go-git/v6/storage/memory"
 )
 
 func check_if_error(err error){
@@ -18,6 +18,8 @@ func check_if_error(err error){
 	}
 }
 
+const repo = "https://github.com/nodari-dev/argocd-without-steroids"
+
 func controller(ctx context.Context, wg *sync.WaitGroup){
 	ticker := time.NewTicker(5 * time.Second)
 	defer ticker.Stop()
@@ -25,7 +27,17 @@ func controller(ctx context.Context, wg *sync.WaitGroup){
 	for {
 		select{
 		case <- ticker.C:
-			fmt.Println("call made")
+			fmt.Println("Checking revision")
+			 r, err := git.Clone(memory.NewStorage(), nil, &git.CloneOptions{
+			 	URL: repo,
+			 })
+			
+			 check_if_error(err)
+			
+			 ref, err := r.Head()
+			 check_if_error(err)
+			
+			 fmt.Println(ref.Hash().String())
 		case <- ctx.Done():
 			fmt.Printf("\n TERMINATED CONTROLLER")
 			wg.Done()
@@ -62,17 +74,4 @@ func main(){
 	go controller(ctx, &wg)
 
 	wg.Wait()
-	// const repo = "https://github.com/nodari-dev/argocd-without-steroids"
-	// fmt.Println("Lets pull the repo")
-	//
-	// r, err := git.Clone(memory.NewStorage(), nil, &git.CloneOptions{
-	// 	URL: repo,
-	// })
-	//
-	// check_if_error(err)
-	//
-	// ref, err := r.Head()
-	// check_if_error(err)
-	//
-	// fmt.Println(ref.Hash().String())
 }
