@@ -1,15 +1,36 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"os"
-
-	"github.com/go-git/go-git/v6"
+	"os/signal"
+	"sync"
+	"syscall"
+	"time"
+	// "github.com/go-git/go-git/v6"
+	// "github.com/go-git/go-git/v6/storage/memory"
 )
 
 func check_if_error(err error){
 	if err != nil{
 		fmt.Printf("ERROR: %s\n", err.Error())
+	}
+}
+
+func controller(ctx context.Context, wg *sync.WaitGroup){
+	ticker := time.NewTicker(5 * time.Second)
+	defer ticker.Stop()
+
+	for {
+		select{
+		case <- ticker.C:
+			fmt.Println("call made")
+		case <- ctx.Done():
+			fmt.Printf("\n TERMINATED CONTROLLER")
+			wg.Done()
+			return
+		}
 	}
 }
 
@@ -27,17 +48,31 @@ func main(){
 	// 7.2 automatic rollback?
 	// 7.3 some basic ui with server?
 	// 7.4 application status will contain all the pods info??
-	const repo = "https://github.com/nodari-dev/argocd-without-steroids/tree/playground"
-	fmt.Println("Lets pull the repo")
 
-	path, err := os.Getwd()
-	check_if_error(err)
+	ctx, cancel := signal.NotifyContext(
+		context.Background(),
+		os.Interrupt,
+		syscall.SIGTERM,
+	)
+	defer cancel()
 
-	_, err = git.PlainClone(path + "/tmp", &git.CloneOptions{
-		URL: repo,
-		Progress: os.Stdout,
-	})
+	var wg sync.WaitGroup
 
-	check_if_error(err)
+	wg.Add(1)
+	go controller(ctx, &wg)
 
+	wg.Wait()
+	// const repo = "https://github.com/nodari-dev/argocd-without-steroids"
+	// fmt.Println("Lets pull the repo")
+	//
+	// r, err := git.Clone(memory.NewStorage(), nil, &git.CloneOptions{
+	// 	URL: repo,
+	// })
+	//
+	// check_if_error(err)
+	//
+	// ref, err := r.Head()
+	// check_if_error(err)
+	//
+	// fmt.Println(ref.Hash().String())
 }
