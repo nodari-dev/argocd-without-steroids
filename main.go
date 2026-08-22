@@ -8,8 +8,11 @@ import (
 	"sync"
 	"syscall"
 	"time"
+
 	"github.com/go-git/go-git/v6"
+	"github.com/go-git/go-git/v6/plumbing"
 	"github.com/go-git/go-git/v6/storage/memory"
+	"github.com/goccy/go-yaml"
 )
 
 func check_if_error(err error){
@@ -19,6 +22,7 @@ func check_if_error(err error){
 }
 
 const repo = "https://github.com/nodari-dev/argocd-without-steroids"
+const repo_branch = "playground"
 
 func controller(ctx context.Context, wg *sync.WaitGroup){
 	ticker := time.NewTicker(5 * time.Second)
@@ -30,6 +34,8 @@ func controller(ctx context.Context, wg *sync.WaitGroup){
 			fmt.Println("Checking revision")
 			 r, err := git.Clone(memory.NewStorage(), nil, &git.CloneOptions{
 			 	URL: repo,
+				ReferenceName: plumbing.NewBranchReferenceName(repo_branch),
+				SingleBranch: true,
 			 })
 			
 			 check_if_error(err)
@@ -61,12 +67,87 @@ func main(){
 	// 7.3 some basic ui with server?
 	// 7.4 application status will contain all the pods info??
 
+	// ==== Future enum for kind recognitions ====
+	// Pod
+	// Deployment
+	// StatefulSet
+	// DaemonSet
+	// Service
+	// ConfigMap
+	// Secret
+	// Namespace
+	// Job
+	// CronJob
+	// Ingress
+	// ServiceAccount
+	// Role
+	// RoleBinding
+	// PersistentVolume
+	// PersistentVolumeClaim
+
+	// ==== Things to look at ====
+	// kind
+	// namespace
+	// name
+
+	// How diff works?
+	// 1. git comparison with cluser
+	// 2. git is the same but cluser was updated munually
+
+	// for now I will cover only the option 1:
+	// 1. create of a manifest
+	// 2. update of manifest
+	// 3. deletion of manifest
+	// we get new git revision
+	// get all manifest and call k8s to compare for changes
+	// COMPARISON will provide check for fields and nested fields
+	// it should chose that field1 and field1 are diffent (including nesting)
+	// not just 'two files are different'
+
 	ctx, cancel := signal.NotifyContext(
 		context.Background(),
 		os.Interrupt,
 		syscall.SIGTERM,
 	)
 	defer cancel()
+
+	type Metadata struct{
+		name string
+	}
+
+	type Manifest struct{
+		apiVersion string
+		kind string
+		metadata Metadata
+	}
+
+	const yml = `
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: my-app
+spec:
+	replicas: 3
+`
+
+	var manifest Manifest
+	err := yaml.Unmarshal([]byte(yml), &manifest)
+	check_if_error(err)
+	fmt.Println(manifest.apiVersion, manifest.metadata)
+
+
+
+	// var v struct {
+	// 	A int
+	// 	B string
+	// }
+	// v.A = 1
+	// v.B = "hello"
+	// bytes, err := yaml.Marshal(v)
+	// if err != nil {
+	// 	//...
+	// }
+	// fmt.Println(string(bytes)) // "a: 1\nb: hello\n"
 
 	var wg sync.WaitGroup
 
