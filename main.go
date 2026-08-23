@@ -3,8 +3,10 @@ package main
 import (
 	"context"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"sync"
 	"syscall"
 	"time"
@@ -23,6 +25,41 @@ func check_if_error(err error) {
 
 const repo = "https://github.com/nodari-dev/argocd-without-steroids"
 const repo_branch = "playground"
+
+
+type ManifestCache struct {
+	files map[string][]byte
+}
+
+func getManifests(dir string) ([]string, error){
+	var manifests []string
+
+	err := filepath.WalkDir(dir, func(path string, entry fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+
+		if entry.IsDir() && entry.Name() == ".git" {
+			return filepath.SkipDir
+		}		
+
+		// Do not add path to arr but iterate inside
+		if entry.IsDir() {
+			return nil
+		}
+
+		fileExtention := filepath.Ext(path)
+
+		if fileExtention == ".yaml" || fileExtention == ".yml"{
+			manifests = append(manifests, path)
+		}
+
+
+		return nil
+	})
+
+	return manifests, err
+}
 
 func controller(ctx context.Context, wg *sync.WaitGroup, globalState *GlobalState) {
 	// what to do:
@@ -85,6 +122,26 @@ func controller(ctx context.Context, wg *sync.WaitGroup, globalState *GlobalStat
 					return
 				}
 
+				manifests, err := getManifests(dir)
+				if err != nil {
+					// TODO: errro handling
+					fmt.Println(err.Error())
+				}
+
+				for _, manifestPath := range manifests{
+					content, err := os.ReadFile(manifestPath)
+					if err != nil {
+						// TODO: errro handling
+						fmt.Println(err.Error())
+					}
+
+					globalState.manifestCache.files[manifestPath] = content
+				}
+
+
+				for key, value := range globalState.manifestCache.files{
+					fmt.Println(key, ": ", value)
+				}
 			}
 		case <-ctx.Done():
 			fmt.Println("TERMINATED CONTROLLER")
@@ -96,6 +153,7 @@ func controller(ctx context.Context, wg *sync.WaitGroup, globalState *GlobalStat
 
 type GlobalState struct {
 	latestRevision plumbing.Hash
+	manifestCache ManifestCache
 }
 
 type Metadata struct {
@@ -181,6 +239,8 @@ func main() {
 	defer cancel()
 
 	var globalState GlobalState
+	globalState.manifestCache = ManifestCache{}
+	globalState.manifestCache.files = make(map[string][]byte)
 
 	var wg sync.WaitGroup
 
