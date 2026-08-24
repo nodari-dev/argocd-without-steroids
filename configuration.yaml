@@ -1,0 +1,4 @@
+spec:
+  source:
+    repoURL: https://github.com/nodari-dev/argocd-without-steroids
+    path: manifests

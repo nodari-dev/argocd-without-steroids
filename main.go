@@ -23,9 +23,38 @@ func check_if_error(err error) {
 	}
 }
 
-const repo = "https://github.com/nodari-dev/argocd-without-steroids"
+// LATER EVERYTHING WILL BE MIGRATED TO YAML CONFIG
 const repo_branch = "playground"
 
+func readFile(path string) ([]byte, error){
+	content, err := os.ReadFile(path)
+	if err != nil {
+		return content, err
+	}
+
+	return content, err
+}
+
+func parseYaml[T any](content []byte) (T, error){
+	// var v struct {
+	// 	A int
+	// 	B string
+	// }
+	// v.A = 1
+	// v.B = "hello"
+	// bytes, err := yaml.Marshal(v)
+	// if err != nil {
+	// 	//...
+	// }
+	// fmt.Println(string(bytes)) // "a: 1\nb: hello\n"
+
+	var result T
+	err := yaml.Unmarshal(content, &result)
+	if err != nil {
+		return result, err
+	}
+	return result, err
+}
 
 type ManifestCache struct {
 	files map[string][]byte
@@ -61,6 +90,27 @@ func getManifests(dir string) ([]string, error){
 	return manifests, err
 }
 
+func cloneLastRevision(ctx context.Context, globalState *GlobalState) (string, error){
+	dir, err := os.MkdirTemp("", "tmp-argo-without-steroids")
+	check_if_error(err)
+	fmt.Println("Clonning into: ", dir)
+
+	_, err = git.PlainCloneContext(ctx, dir, &git.CloneOptions{
+		URL:           globalState.repository,
+		ReferenceName: plumbing.NewBranchReferenceName(repo_branch),
+		SingleBranch:  true,
+		Progress: os.Stdout,
+	})
+
+	if err != nil{
+		os.RemoveAll(dir)
+		fmt.Println("Could not clone repo: ", err.Error())
+		return "", err
+	}
+
+	return dir, err
+}
+
 func controller(ctx context.Context, wg *sync.WaitGroup, globalState *GlobalState) {
 	// what to do:
 	// 1. compare revision
@@ -90,7 +140,7 @@ func controller(ctx context.Context, wg *sync.WaitGroup, globalState *GlobalStat
 		select {
 		case <-ticker.C:
 			r, err := git.CloneContext(ctx, memory.NewStorage(), nil, &git.CloneOptions{
-				URL:           repo,
+				URL:           globalState.repository,
 				ReferenceName: plumbing.NewBranchReferenceName(repo_branch),
 				SingleBranch:  true,
 			})
@@ -105,22 +155,8 @@ func controller(ctx context.Context, wg *sync.WaitGroup, globalState *GlobalStat
 				globalState.latestRevision = ref.Hash()
 				fmt.Println("New revision detected:", globalState.latestRevision.String())
 
-				dir, err := os.MkdirTemp("", "tmp-argo-without-steroids")
+				dir, err := cloneLastRevision(ctx, globalState)
 				check_if_error(err)
-				fmt.Println("Clonning into: ", dir)
-
-				_, err = git.PlainCloneContext(ctx, dir, &git.CloneOptions{
-					URL:           repo,
-					ReferenceName: plumbing.NewBranchReferenceName(repo_branch),
-					SingleBranch:  true,
-					Progress: os.Stdout,
-				})
-
-				if err != nil{
-					os.RemoveAll(dir)
-					fmt.Println("Could not clone repo: ", err.Error())
-					return
-				}
 
 				manifests, err := getManifests(dir)
 				if err != nil {
@@ -129,15 +165,11 @@ func controller(ctx context.Context, wg *sync.WaitGroup, globalState *GlobalStat
 				}
 
 				for _, manifestPath := range manifests{
-					content, err := os.ReadFile(manifestPath)
-					if err != nil {
-						// TODO: errro handling
-						fmt.Println(err.Error())
-					}
+					file, err := readFile(manifestPath)
+					check_if_error(err)
 
-					globalState.manifestCache.files[manifestPath] = content
+					globalState.manifestCache.files[manifestPath] = file
 				}
-
 
 				for key, value := range globalState.manifestCache.files{
 					fmt.Println(key, ": ", value)
@@ -152,6 +184,8 @@ func controller(ctx context.Context, wg *sync.WaitGroup, globalState *GlobalStat
 }
 
 type GlobalState struct {
+	repository string
+	manifestPath string
 	latestRevision plumbing.Hash
 	manifestCache ManifestCache
 }
@@ -166,31 +200,13 @@ type Manifest struct {
 	metadata   Metadata
 }
 
-func parseYaml() {
-	// var v struct {
-	// 	A int
-	// 	B string
-	// }
-	// v.A = 1
-	// v.B = "hello"
-	// bytes, err := yaml.Marshal(v)
-	// if err != nil {
-	// 	//...
-	// }
-	// fmt.Println(string(bytes)) // "a: 1\nb: hello\n"
-	const yml = `
-apiVersion: apps/v1
-kind: Deployment
-metadata:
-  name: my-app
-spec:
-	replicas: 3
-`
-
-	var manifest Manifest
-	err := yaml.Unmarshal([]byte(yml), &manifest)
-	check_if_error(err)
-	fmt.Println(manifest.apiVersion, manifest.metadata)
+type Configuration struct {
+    Spec struct {
+        Source struct {
+            Repository string `yaml:"repoURL"`
+            Path       string `yaml:"path"`
+        } `yaml:"source"`
+    } `yaml:"spec"`
 }
 
 func main() {
@@ -241,6 +257,16 @@ func main() {
 	var globalState GlobalState
 	globalState.manifestCache = ManifestCache{}
 	globalState.manifestCache.files = make(map[string][]byte)
+
+	// Read configuration.yaml
+
+	file, err := readFile("./configuration.yaml")
+	check_if_error(err)
+	content, err := parseYaml[Configuration](file)
+	check_if_error(err)
+	fmt.Println("Repository: ", content.Spec.Source.Repository, "Manifest path: ", content.Spec.Source.Path)
+	globalState.repository = content.Spec.Source.Repository
+	globalState.manifestPath = content.Spec.Source.Path
 
 	var wg sync.WaitGroup
 
